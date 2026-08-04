@@ -1,0 +1,48 @@
+corpus:
+  ruta_inventario_xlsx: "../Indice_Datos_Codefest.xlsx"
+  ruta_raiz_datos: "../datos_adl"
+  ruta_salida: "./data"
+
+extraccion:
+  pdf:
+    # Calibrado contra una muestra real de 60 PDFs / 3094 páginas del corpus
+    # (ver docs/01_extraccion_texto.md §1 y la nota en pdf_extractor.py): el
+    # texto nativo real mide 0.08-6.4 caracteres/cm² (mediana 2.7), muy por
+    # debajo del "~50" sugerido como punto de partida en la especificación
+    # del reto — con 50 se habría enviado a OCR el 100% del corpus nativo.
+    # Páginas realmente escaneadas (sin capa de texto) miden 0.0.
+    umbral_densidad_texto: 0.5           # caracteres alfanuméricos por cm² de página
+    dpi_render_para_ocr: 250
+  json_field_map:                        # alias de campos por observatorio, ver docs/01 §2
+    default: ["body_text", "body_paragraphs", "content", "text", "full_text", "description"]
+    # Calibrado contra una muestra real de cada observatorio (ver docs/01_extraccion_texto.md):
+    # ATLCOUNCIL, CSIS, ESA, INPE, SWF, CEOBS, SIPRI, ALERTAS ya cubiertos por "default"
+    # (todos exponen body_text/body_paragraphs a nivel raíz).
+    CENIA: ["sections", "lists"]
+    # CEEEP no trae body_text/body_paragraphs: es metadata de artículo académico
+    # (abstract, keywords, doi) — el abstract es el cuerpo más cercano disponible.
+    CEEEP: ["abstract"]
+    # DAIO, RUTAN, MAPPOEA, RESDAL, AMAZONUW, DEFENSA21: sus JSON son catálogos/índices
+    # de metadata (listas de registros que describen otros archivos, p.ej. PDFs ya
+    # inventariados con su propio doc_id, o teselas .pbf), no cuerpos de artículo.
+    # Deliberadamente NO se les asigna alias: caen en "esquema no reconocido" y quedan
+    # con texto vacío + advertencia trazable en el manifest (comportamiento esperado,
+    # no es un bug de calibración).
+
+ocr:
+  motor_principal: "paddleocr_vl"        # paddleocr_vl | unlimited_ocr | tesseract
+  motor_alterno: "unlimited_ocr"
+  usar_gpu: true
+  umbral_confianza_reintento: 0.55
+  max_paginas_por_corrida: null          # null = sin límite
+
+limpieza:
+  boilerplate:
+    umbral_repeticion: 0.6
+  umbral_ratio_ruido: 0.5
+  idiomas_esperados: ["es", "en", "ko", "zh", "pt"]  # para validación, no para restringir detección
+
+ejecucion:
+  num_workers: 4
+  reanudar: true                          # si true, salta doc_id ya presentes en manifest con estado "ok"
+  log_level: "INFO"

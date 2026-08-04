@@ -1,0 +1,53 @@
+[project]
+name = "preprocessing"
+version = "0.1.0"
+description = "Pipeline de preprocesamiento CODEFEST AD ASTRA 2026 — Secciones 2.1-2.3 (extracción, limpieza, identificación de documentos)"
+requires-python = ">=3.11"
+readme = "README.md"
+dependencies = [
+    "pydantic==2.9.2",
+    "pyyaml==6.0.2",
+    "typer==0.13.0",
+    "rich==13.9.4",
+    "pandas==2.2.3",
+    "openpyxl==3.1.5",
+    "pymupdf==1.24.13",
+    "ftfy==6.3.1",
+    "langdetect==1.0.9",
+    "pillow==11.0.0",
+    "pillow-avif-plugin==1.4.6",
+    "mapbox-vector-tile==2.1.0",
+    "charset-normalizer==3.4.0",
+]
+
+[project.optional-dependencies]
+# Motores OCR reales. Pesados (GPU/torch/paddle) — no se instalan por defecto
+# en entornos de desarrollo sin GPU. Ver docs/02_ocr_multilingue.md §6.
+ocr-paddle = [
+    "paddlepaddle==2.6.2",
+    "paddleocr==2.9.1",
+]
+ocr-unlimited = [
+    "torch==2.5.1",
+    "transformers==4.46.3",
+]
+ocr-tesseract = [
+    "pytesseract==0.3.13",
+]
+dev = [
+    "pytest==8.3.3",
+    "pytest-cov==6.0.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "slow: prueba de integración más lenta (docs/05_configuracion_y_cli.md §6); excluir con -m 'not slow'",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["preprocessing*"]

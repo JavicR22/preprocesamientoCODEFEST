@@ -1,0 +1,18 @@
+{
+  "url": "https://example.org/articulo-de-prueba",
+  "title": "Título de artículo de prueba",
+  "date": "2026-01-15",
+  "authors": [
+    "Autora Uno",
+    "Autor Dos"
+  ],
+  "tags": [
+    "ia",
+    "prueba"
+  ],
+  "body_paragraphs": [
+    "Primer párrafo del cuerpo del artículo de prueba.",
+    "Segundo párrafo con más contenido de ejemplo."
+  ],
+  "body_text": "Primer párrafo del cuerpo del artículo de prueba.\n\nSegundo párrafo con más contenido de ejemplo."
+}

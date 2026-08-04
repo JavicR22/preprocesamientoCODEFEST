@@ -1,0 +1,26 @@
+# --- Corpus de datos del reto (provisto por ADL, ~3 GB, no es código) ---
+datos_adl/
+
+# --- Salidas generadas por el pipeline (docs/05_configuracion_y_cli.md) ---
+preprocessing/data/manifest.jsonl
+preprocessing/data/corpus_procesado/*.json
+preprocessing/data/archivos_no_inventariados.log
+!preprocessing/data/corpus_procesado/.gitkeep
+
+# --- Entorno virtual y artefactos de Python ---
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.coverage
+htmlcov/
+*.egg-info/
+build/
+dist/
+
+# --- Editores / SO ---
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

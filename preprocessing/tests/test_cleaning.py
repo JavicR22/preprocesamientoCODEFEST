@@ -88,6 +88,28 @@ class TestRemovedorBoilerplate:
         resultado = paso.aplicar(paginas)
         assert resultado[0].texto == paginas[0].texto
 
+    def test_numero_suelto_en_cuerpo_del_texto_no_se_borra(self):
+        # Celda numérica de una tabla extraída en su propia línea, en medio
+        # de la página (no en las 2 primeras ni 2 últimas líneas no vacías):
+        # el patrón de numeración no debe tocarla. Aparece solo en esta
+        # página para que tampoco dispare la remoción por repetición.
+        paso = RemovedorBoilerplate()
+        paginas = [
+            _pagina("Encabezado\nfila\n42\nfila\nPie", numero=0),
+            _pagina("Encabezado\nfila\nfila\nPie", numero=1),
+            _pagina("Encabezado\nfila\nfila\nPie", numero=2),
+        ]
+        resultado = paso.aplicar(paginas)
+        assert "42" in resultado[0].texto
+
+    def test_numero_de_pagina_en_pie_real_si_se_borra(self):
+        paso = RemovedorBoilerplate()
+        paginas = [_pagina(f"contenido {i}\n{i + 1}", numero=i) for i in range(3)]
+        resultado = paso.aplicar(paginas)
+        for pagina in resultado:
+            lineas = [l for l in pagina.texto.split("\n") if l.strip()]
+            assert lineas == [l for l in lineas if not l.strip().isdigit()]
+
 
 class TestFiltroRuido:
     def test_descarta_linea_mayormente_ruido(self):

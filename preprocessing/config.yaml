@@ -46,3 +46,22 @@ ejecucion:
   num_workers: 4
   reanudar: true                          # si true, salta doc_id ya presentes en manifest con estado "ok"
   log_level: "INFO"
+
+chunking:                                 # Sección 3, ver docs/06_chunking.md
+  modelo_tokenizer: "BAAI/bge-m3"         # límite real: 8192 tokens; se usa muy por debajo (ver docs/06 §1)
+  max_tokens_chunk: 400
+  min_tokens_chunk: 100
+  oraciones_solapamiento: 1
+
+grafo:                                    # Sección 7 (bonus), ver docs/07_grafo_conocimiento.md
+  modelo_ner: "urchade/gliner_multi-v2.1" # NER zero-shot multilingüe, etiquetas custom (ver grafo/taxonomia.py)
+  umbral_confianza: 0.4
+  device: "cuda"                          # GTX 1650 (4GB VRAM) disponible en esta máquina; "cpu" si no hay GPU
+  # chunks por pasada al modelo. Medido en esta máquina (GTX 1650, 4GB VRAM):
+  # tamano_lote=8 fue MÁS LENTO que 1 (314s vs 166s sobre los mismos 500
+  # chunks reales) — el padding a la longitud del texto más largo del lote
+  # desperdicia cómputo en los chunks cortos del mismo lote, y en una GPU de
+  # gama baja eso pesa más que el paralelismo que gana. Ver docs/07 §7.
+  # En una GPU con más VRAM y chunks de longitud más pareja puede valer la
+  # pena subirlo — probarlo antes de asumir que ayuda.
+  tamano_lote: 1

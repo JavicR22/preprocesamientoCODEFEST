@@ -7,6 +7,17 @@ preprocessing/data/corpus_procesado/*.json
 preprocessing/data/archivos_no_inventariados.log
 !preprocessing/data/corpus_procesado/.gitkeep
 
+# --- Salidas del chunking (docs/06_chunking.md) y del grafo
+# (docs/07_grafo_conocimiento.md) -- cientos de MB, regenerables desde el
+# corpus. chunks_F1.jsonl (238M) y Chunk_Total.jsonl (334M) además superan
+# el límite de 100MB por archivo de GitHub; se transfieren aparte (no por
+# git) al migrar de máquina. ---
+preprocessing/data/Chunk_Total.jsonl
+preprocessing/data/chunks_F*.jsonl
+preprocessing/data/chunks_manifest.jsonl
+preprocessing/data/grafo/
+preprocessing/data/grafo_manifest.jsonl
+
 # --- Entorno virtual y artefactos de Python ---
 .venv/
 __pycache__/

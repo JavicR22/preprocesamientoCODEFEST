@@ -10,7 +10,12 @@ import pytest
 from preprocessing.extractors.image_extractor import ImageExtractor
 from preprocessing.extractors.json_extractor import JSONExtractor
 from preprocessing.extractors.pbf_extractor import PBFExtractor
-from preprocessing.extractors.pdf_extractor import PDFExtractor
+from preprocessing.extractors.pdf_extractor import (
+    PDFExtractor,
+    _extraer_texto_en_orden,
+    _ordenar_bloques_por_columna,
+    _separador_entre_bloques,
+)
 from preprocessing.extractors.tabular_extractor import TabularExtractor
 from preprocessing.extractors.text_extractor import TextExtractor
 from preprocessing.models import RegistroInventario, ResultadoOCR
@@ -176,6 +181,97 @@ class TestPDFExtractor:
         router.reconocer.assert_called_once()
 
 
+def _bloque(x0: float, y0: float, x1: float, y1: float, texto: str) -> tuple:
+    return (x0, y0, x1, y1, texto, 0, 0)
+
+
+class TestUnionDeBloquesPDF:
+    """Regresión: PyMuPDF a veces devuelve un bloque por línea visual en vez
+    de por párrafo, o corta un párrafo justo en el salto de columna de un
+    layout a 2 columnas (docs/01 §1). Unir siempre con `\\n\\n` insertaba
+    saltos de párrafo falsos en medio de una oración/palabra (visto en el
+    corpus real: `docs/REVISION_limpieza_P1.md`, caso F1-AIINDEX-014, "标" |
+    "志着" partido al final de línea, "预" | "训练" partido en un salto de
+    columna). `_separador_entre_bloques` nunca trata un bloque que no
+    termina en puntuación de cierre de oración como fin de párrafo -- sea
+    salto de línea o de columna -- y solo entre esos usa el hueco vertical
+    para decidir entre "misma oración" y "párrafo nuevo"."""
+
+    def test_bloque_sin_puntuacion_final_nunca_es_salto_de_parrafo(self):
+        # Aunque el hueco vertical sea grande, si el bloque no termina en
+        # una oración completa nunca puede ser un salto de párrafo real.
+        actual = _bloque(50, 100, 250, 112, "el texto continúa sin punto")
+        siguiente = _bloque(50, 150, 250, 162, "en la siguiente línea.")
+        assert _separador_entre_bloques(actual, siguiente, mismo_flujo_columna=True) == " "
+
+    def test_bloque_sin_puntuacion_final_en_salto_de_columna_no_es_parrafo(self):
+        # El caso real: "...文本到图像的预" | "训练、视频预训练..." partido
+        # justo en el salto de columna -- nunca debe forzarse "\n\n" ahí, y
+        # en CJK se une sin espacio (no hay espacio entre caracteres).
+        actual = _bloque(64, 340, 290, 351, "础模型（图2.3.9）。该模型采用三步流程：文本到图像的预")
+        siguiente = _bloque(316, 188, 544, 199, "训练、视频预训练以及高质量视频的微调。")
+        assert _separador_entre_bloques(actual, siguiente, mismo_flujo_columna=False) == ""
+
+    def test_palabras_latinas_incrustadas_en_bloque_cjk_no_quedan_pegadas(self):
+        # La decisión de espacio es por los caracteres justo en la frontera,
+        # no por si el bloque es "predominantemente" CJK -- si no, un corte
+        # entre dos palabras latinas dentro de un párrafo chino (p.ej.
+        # "Stable Video" | "Diffusion") quedaría sin espacio ("VideoDiffusion").
+        actual = _bloque(64, 300, 290, 311, "推出了其Stable Video")
+        siguiente = _bloque(64, 321, 290, 332, "Diffusion 模型，这是该公司首个")
+        assert _separador_entre_bloques(actual, siguiente, mismo_flujo_columna=True) == " "
+
+    def test_hueco_de_una_linea_se_une_con_espacio(self):
+        # Altura del bloque = 12 (una sola línea) -> línea siguiente pegada
+        # justo debajo (hueco=1) es el renglón siguiente del mismo párrafo.
+        actual = _bloque(50, 100, 250, 112, "primera línea de la oración.")
+        siguiente = _bloque(50, 113, 250, 125, "Continúa en la siguiente línea.")
+        assert _separador_entre_bloques(actual, siguiente, mismo_flujo_columna=True) == " "
+
+    def test_hueco_grande_se_une_con_doble_salto(self):
+        actual = _bloque(50, 100, 250, 112, "fin de un párrafo.")
+        siguiente = _bloque(50, 150, 250, 162, "Inicio de un párrafo nuevo.")
+        assert _separador_entre_bloques(actual, siguiente, mismo_flujo_columna=True) == "\n\n"
+
+    def test_salto_de_columna_con_oracion_completa_es_parrafo_nuevo(self):
+        actual = _bloque(64, 340, 290, 351, "Fin de la sección en la columna izquierda.")
+        siguiente = _bloque(316, 188, 544, 199, "Nueva sección en la columna derecha.")
+        assert _separador_entre_bloques(actual, siguiente, mismo_flujo_columna=False) == "\n\n"
+
+    def test_ordenar_bloques_marca_el_corte_de_columna(self):
+        izquierda_1 = _bloque(10, 10, 140, 22, "col izq línea 1")
+        izquierda_2 = _bloque(10, 24, 140, 36, "col izq línea 2")
+        derecha_1 = _bloque(160, 10, 290, 22, "col der línea 1")
+        ordenados, cortes = _ordenar_bloques_por_columna(
+            [izquierda_1, izquierda_2, derecha_1], ancho_pagina=300
+        )
+        assert ordenados == [izquierda_1, izquierda_2, derecha_1]
+        # El corte va tras el último bloque de la columna izquierda (índice 1):
+        # el hueco vertical entre izquierda_2 y derecha_1 no es comparable.
+        assert cortes == {1}
+
+    def test_extraer_texto_no_rompe_palabra_en_salto_de_linea_envuelto(self):
+        pagina = MagicMock()
+        pagina.rect.width = 300
+        pagina.get_text.return_value = [
+            _bloque(20, 20, 280, 32, "El resultado se conside"),
+            _bloque(20, 33, 280, 45, "ra satisfactorio en general."),
+        ]
+        texto = _extraer_texto_en_orden(pagina)
+        assert "\n\n" not in texto
+        assert texto == "El resultado se conside ra satisfactorio en general."
+
+    def test_extraer_texto_preserva_parrafo_nuevo_con_hueco_grande(self):
+        pagina = MagicMock()
+        pagina.rect.width = 300
+        pagina.get_text.return_value = [
+            _bloque(20, 20, 280, 32, "Primer párrafo completo."),
+            _bloque(20, 70, 280, 82, "Segundo párrafo completo."),
+        ]
+        texto = _extraer_texto_en_orden(pagina)
+        assert texto == "Primer párrafo completo.\n\nSegundo párrafo completo."
+
+
 class TestPBFExtractor:
     def test_extrae_features_de_tesela_unica(self):
         registro = _registro("F3-TEST-014", "tesela.pbf", "Otro", codigo_obs="AMAZONUW")
@@ -192,6 +288,18 @@ class TestPBFExtractor:
         extractor = PBFExtractor(registros_pbf=[], resolver_ruta=lambda r: Path("."))
         assert extractor.puede_procesar(_registro("x", "algo.pbf", "Otro")) is True
         assert extractor.puede_procesar(_registro("x", "algo.jpg", "Imagen")) is False
+
+    def test_features_separadas_por_frontera_de_parrafo(self):
+        """Regresión: unir features con un solo "\\n" hace que el chunker las
+        vea como un único párrafo sin puntuación de fin de oración y emita la
+        tesela entera como un solo chunk gigante (docs/06_chunking.md #2)."""
+        registro = _registro("F3-TEST-014", "tesela.pbf", "Otro", codigo_obs="AMAZONUW")
+        registro = dataclasses.replace(registro, carpeta="tiles/5/1")
+        extractor = PBFExtractor(
+            registros_pbf=[registro], resolver_ruta=lambda r: FIXTURES / r.nombre_estandarizado
+        )
+        resultado = extractor.extraer(registro, FIXTURES / "tesela.pbf")
+        assert "\n\n" in resultado.paginas[0].texto
 
     def test_dedup_entre_dos_teselas_con_zoom_distinto(self):
         """Simula el caso real Amazon Underworld: la misma feature aparece en

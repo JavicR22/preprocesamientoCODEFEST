@@ -157,7 +157,16 @@ class PBFExtractor(BaseExtractor):
                 "tesela completa redundante: todas sus features ya están cubiertas por otro doc_id"
             )
         else:
-            pagina = PaginaExtraida(numero_pagina=0, texto="\n".join(lineas_texto), metodo="texto_nativo")
+            # "\n\n" (frontera de parrafo), no "\n": cada feature es una unidad
+            # atomica independiente de las demas -- si se unen con un solo salto,
+            # el chunker (docs/06_chunking.md #2) las ve como un unico parrafo sin
+            # puntuacion de fin de oracion reconocible y emite la tesela ENTERA
+            # como una sola "oracion huerfana" (comprobado: una tesela de 532
+            # features producia un chunk de ~130k tokens, muy por encima del
+            # limite duro del propio modelo, 8192). Con "\n\n" cada feature se
+            # empaqueta como su propia unidad y el chunker las agrupa en chunks
+            # de tamano normal sin partir ningun par atributo:valor.
+            pagina = PaginaExtraida(numero_pagina=0, texto="\n\n".join(lineas_texto), metodo="texto_nativo")
 
         return ExtractionResult(
             doc_id=registro.doc_id,

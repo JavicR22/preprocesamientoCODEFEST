@@ -17,6 +17,14 @@ logger = logging.getLogger(__name__)
 
 _FORMATOS_PAGINADOS = {"pdf"}
 
+# Cuántas líneas no vacías al inicio y al final de cada página se consideran
+# zona de encabezado/pie. `_PATRONES_NUMERACION` solo se aplica ahí — fuera
+# de esa zona, una línea que es solo un número casi siempre es dato legítimo
+# (p.ej. una celda de tabla extraída en su propia línea), no un folio. Sin
+# esta restricción se borraba el 16.5% de las líneas del AI Index
+# (docs/REVISION_limpieza_P1.md #4).
+_NUM_LINEAS_ZONA_ENCABEZADO_PIE = 2
+
 # Numeración de página aislada en su propia línea, variantes es/en/pt/zh/ko.
 _PATRONES_NUMERACION = [
     re.compile(r"^\s*\d+\s*$"),
@@ -75,13 +83,19 @@ class RemovedorBoilerplate(PasoLimpieza):
         total_removidas = 0
         resultado: list[PaginaExtraida] = []
         for pagina in paginas:
+            lineas = pagina.texto.split("\n")
+            indices_no_vacios = [i for i, linea in enumerate(lineas) if linea.strip()]
+            zona = _NUM_LINEAS_ZONA_ENCABEZADO_PIE
+            indices_zona_encabezado_pie = set(indices_no_vacios[:zona] + indices_no_vacios[-zona:])
+
             lineas_nuevas = []
-            for linea in pagina.texto.split("\n"):
+            for i, linea in enumerate(lineas):
                 despojada = linea.strip()
                 if not despojada:
                     lineas_nuevas.append(linea)
                     continue
-                if _es_numeracion_pagina(despojada) or _clave_normalizada(despojada) in claves_boilerplate:
+                es_numeracion = i in indices_zona_encabezado_pie and _es_numeracion_pagina(despojada)
+                if es_numeracion or _clave_normalizada(despojada) in claves_boilerplate:
                     total_removidas += 1
                     continue
                 lineas_nuevas.append(linea)

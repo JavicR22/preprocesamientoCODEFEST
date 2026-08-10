@@ -30,6 +30,24 @@ class RegistroInventario:
         """Normaliza 'F1'/'F2'/'F3' a 1/2/3, tal como exige la Tabla 1 del reto."""
         return int(self.fenomeno.lstrip("Ff"))
 
+    @property
+    def ruta_relativa(self) -> str:
+        """`carpeta/nombre_estandarizado` — desambigua documentos que
+        comparten `nombre_estandarizado` en carpetas distintas (p.ej. CSET
+        publica el original y su traducción con el mismo nombre de archivo).
+
+        No es `fuente`: docs/04_identificacion_documentos.md §2 exige que
+        `fuente` preserve exactamente el valor de `Nombre estandarizado`
+        porque el ground truth de evaluación del reto (PDF §10.2.1) empareja
+        por ese campo tal cual. Este campo es un dato adicional, solo para
+        trazabilidad/desambiguación interna del pipeline
+        (docs/REVISION_limpieza_P1.md #2).
+        """
+        carpeta = self.carpeta.strip("/\\").replace("\\", "/")
+        if not carpeta:
+            return self.nombre_estandarizado
+        return f"{carpeta}/{self.nombre_estandarizado}"
+
 
 @dataclass
 class PaginaExtraida:
@@ -84,3 +102,54 @@ class DocumentoLimpio:
     paginas: list[PaginaExtraida] = field(default_factory=list)
     texto_completo: str = ""
     advertencias: list[str] = field(default_factory=list)
+    ruta_relativa: str = ""         # carpeta/nombre_estandarizado — desambigua fuente duplicada (ver RegistroInventario.ruta_relativa)
+
+
+@dataclass
+class Fragmento:
+    """Un chunk (Sección 3 del reto, Tabla 1: campos de metadata obligatorios
+    por fragmento). Ver docs/06_chunking.md.
+    """
+
+    doc_id: str
+    chunk_id: str                  # f"{doc_id}-chunk-{posicion:03d}" (ver PDF §9.3.1)
+    fuente: str                     # igual a DocumentoLimpio.fuente, sin modificar (docs/04 §2)
+    formato: str
+    fenomeno: int                  # 1, 2 o 3
+    posicion: int                   # índice ordinal del fragmento dentro del documento, empieza en 0
+    num_tokens: int                 # medido con el tokenizador real del encoder objetivo (BAAI/bge-m3)
+    texto: str
+    idioma: str = ""                # campo adicional permitido por §3.4
+
+
+@dataclass
+class EntidadDetectada:
+    """Una mención de entidad dentro de un chunk (Sección 7.2, paso 1: NER).
+    Ver docs/07_grafo_conocimiento.md.
+    """
+
+    texto: str                      # superficie tal como aparece en el chunk, sin normalizar
+    tipo: str                       # etiqueta de la taxonomía (ver grafo/taxonomia.py), p.ej. "TECNOLOGIA"
+    inicio: int                     # offset de caracter dentro de Fragmento.texto
+    fin: int
+    confianza: float                # score del modelo NER, [0, 1]
+    chunk_id: str
+    doc_id: str
+    fenomeno: int
+
+
+@dataclass
+class RelacionDetectada:
+    """Una tripleta candidata (esujeto, r, eobjeto) (Sección 7.2, paso 2: RE).
+    `sujeto`/`objeto` son el texto normalizado de la entidad (clave de nodo en
+    el grafo, ver grafo/grafo.py). Ver docs/07_grafo_conocimiento.md.
+    """
+
+    sujeto: str
+    tipo_sujeto: str
+    predicado: str                  # tipo de relación, p.ej. "DESARROLLA", "RELACIONADO_CON"
+    objeto: str
+    tipo_objeto: str
+    chunk_id: str
+    doc_id: str
+    fenomeno: int

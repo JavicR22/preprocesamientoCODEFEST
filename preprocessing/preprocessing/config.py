@@ -77,12 +77,36 @@ class EjecucionConfig(BaseModel):
     log_level: str = "INFO"
 
 
+class ChunkingConfig(BaseModel):
+    """Ver docs/06_chunking.md. `max_tokens_chunk` se mide con el tokenizador
+    real de `modelo_tokenizer`, muy por debajo de su límite real (8192 para
+    BAAI/bge-m3) — ver docs/06_chunking.md §1 para la justificación."""
+
+    modelo_tokenizer: str = "BAAI/bge-m3"
+    max_tokens_chunk: int = 400
+    min_tokens_chunk: int = 100
+    oraciones_solapamiento: int = 1
+
+
+class GrafoConfig(BaseModel):
+    """Ver docs/07_grafo_conocimiento.md. GLiNER es zero-shot: `umbral_confianza`
+    es el único parámetro que en la práctica cambia qué tan ruidoso es el NER
+    (más bajo = más recall, más falsos positivos)."""
+
+    modelo_ner: str = "urchade/gliner_multi-v2.1"
+    umbral_confianza: float = 0.4
+    device: str = "cpu"
+    tamano_lote: int = 8  # más alto aprovecha mejor una GPU; en CPU no ayuda mucho
+
+
 class Config(BaseModel):
     corpus: CorpusConfig
     extraccion: ExtraccionConfig = Field(default_factory=ExtraccionConfig)
     ocr: OCRConfig = Field(default_factory=OCRConfig)
     limpieza: LimpiezaConfig = Field(default_factory=LimpiezaConfig)
     ejecucion: EjecucionConfig = Field(default_factory=EjecucionConfig)
+    chunking: ChunkingConfig = Field(default_factory=ChunkingConfig)
+    grafo: GrafoConfig = Field(default_factory=GrafoConfig)
 
     _ruta_config: Path | None = None
 
@@ -108,3 +132,26 @@ class Config(BaseModel):
     @property
     def ruta_corpus_procesado(self) -> Path:
         return self.corpus.ruta_salida / "corpus_procesado"
+
+    @property
+    def rutas_chunks(self) -> dict[int, Path]:
+        """Un `chunks_F{n}.jsonl` final por fenómeno (1/2/3), no un único
+        `chunks.jsonl` para todo el corpus — ver docs/06_chunking.md §5."""
+        return {
+            fenomeno: self.corpus.ruta_salida / f"chunks_F{fenomeno}.jsonl"
+            for fenomeno in (1, 2, 3)
+        }
+
+    @property
+    def ruta_chunks_manifest(self) -> Path:
+        return self.corpus.ruta_salida / "chunks_manifest.jsonl"
+
+    @property
+    def ruta_grafo(self) -> Path:
+        """Un solo `grafo.graphml` combinado (docs/07_grafo_conocimiento.md
+        §5) — no uno por fenómeno, ver `grafo/pipeline.py`."""
+        return self.corpus.ruta_salida / "grafo" / "grafo.graphml"
+
+    @property
+    def ruta_grafo_manifest(self) -> Path:
+        return self.corpus.ruta_salida / "grafo_manifest.jsonl"

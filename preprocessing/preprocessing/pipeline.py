@@ -129,6 +129,7 @@ class Pipeline:
         base = {
             "doc_id": registro.doc_id,
             "fuente": registro.nombre_estandarizado,
+            "ruta_relativa": registro.ruta_relativa,
             "fenomeno": registro.fenomeno_numero,
             "formato": registro.tipo.lower(),
             "advertencias": [],

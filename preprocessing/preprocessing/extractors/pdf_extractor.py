@@ -27,6 +27,7 @@ calibrado (papers de CSET/SIPRI/SWF son predominantemente 1 o 2 columnas).
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 
 from PIL import Image
@@ -42,17 +43,116 @@ _PROPORCION_MAXIMA_BLOQUES_CRUZANDO_MEDIO = 0.3
 _MIN_CARACTERES_PARA_HINT_DINAMICO = 200
 _TIPO_BLOQUE_TEXTO = 0
 
+# Hueco vertical entre dos bloques consecutivos, relativo a la altura de
+# línea estimada del bloque, por encima del cual se considera un salto de
+# párrafo real (ver `_separador_entre_bloques`). Solo se consulta cuando el
+# bloque anterior ya termina en una oración completa -- ver esa función.
+_UMBRAL_HUECO_PARRAFO = 1.35
 
-def _ordenar_bloques_por_columna(bloques: list[tuple], ancho_pagina: float) -> list[tuple]:
+# Puntuación de cierre de oración, Latina y CJK (mismos caracteres que
+# `chunking/sentence_splitter.py`; se duplica aquí en vez de importar para no
+# acoplar `extractors` a `chunking`, mismo criterio que esa duplicación).
+_RE_PUNTUACION_FINAL = re.compile(r"[.!?。！？][\"'”’)\]】〉》]*$")
+
+# Mismo patrón de detección CJK que `cleaning/dehyphenate.py` y
+# `chunking/sentence_splitter.py` (Han + Hangul) -- se duplica aquí por la
+# misma razón que esos dos: es una heurística de una línea, más barata que
+# la dependencia cruzada entre paquetes. Aquí se consulta carácter por
+# carácter (no proporción de todo el bloque) para no pegar dos palabras
+# latinas incrustadas en un documento predominantemente CJK -- p.ej. un
+# corte justo entre "Stable Video" y "Diffusion" dentro de un párrafo chino.
+_RE_CJK = re.compile(r"[一-鿿㐀-䶿가-힣]")
+
+
+def _separador_de_continuacion(texto_actual: str, texto_siguiente: str) -> str:
+    """Separador para dos fragmentos que son la misma oración/párrafo (no un
+    salto real): el chino/coreano no usa espacio entre caracteres, así que
+    unir con `" "` (correcto para es/en/pt) insertaría un espacio espurio
+    dentro de una palabra CJK -- p.ej. "标" + "志着" -> "标 志着" en vez de
+    "标志着". Se decide solo por los caracteres justo en el punto de unión,
+    no por el bloque completo."""
+    if texto_actual and texto_siguiente and _RE_CJK.match(texto_actual[-1]) and _RE_CJK.match(texto_siguiente[0]):
+        return ""
+    return " "
+
+
+def _ordenar_bloques_por_columna(bloques: list[tuple], ancho_pagina: float) -> tuple[list[tuple], set[int]]:
+    """Devuelve los bloques en orden de lectura y el conjunto de posiciones
+    `i` (índice en la lista devuelta) donde hay un salto de columna real:
+    ahí el hueco vertical entre `ordenados[i]` y `ordenados[i+1]` no es
+    comparable (no son visualmente adyacentes, están lado a lado), así que
+    `_separador_entre_bloques` no debe usar su heurística de hueco vertical
+    ahí (ver ese docstring para por qué tampoco se puede asumir `\\n\\n`
+    ciegamente en cada corte de columna)."""
     if not bloques:
-        return []
+        return [], set()
     punto_medio = ancho_pagina / 2
     cruzan_medio = [b for b in bloques if b[0] < punto_medio < b[2]]
     if len(cruzan_medio) / len(bloques) > _PROPORCION_MAXIMA_BLOQUES_CRUZANDO_MEDIO:
-        return sorted(bloques, key=lambda b: (round(b[1], 1), b[0]))
+        return sorted(bloques, key=lambda b: (round(b[1], 1), b[0])), set()
     izquierda = sorted((b for b in bloques if b[0] < punto_medio), key=lambda b: b[1])
     derecha = sorted((b for b in bloques if b[0] >= punto_medio), key=lambda b: b[1])
-    return izquierda + derecha
+    cortes = {len(izquierda) - 1} if izquierda and derecha else set()
+    return izquierda + derecha, cortes
+
+
+def _altura_linea_bloque(bloque: tuple) -> float | None:
+    """Estima la altura de una sola línea dentro de `bloque`, dividiendo su
+    altura total por su número de líneas. PyMuPDF termina `bloque[4]` en un
+    `\\n` incluso cuando el bloque es de una sola línea visual -- por eso se
+    cuenta sobre el texto ya despojado de ese `\\n` final (contarlo sin
+    despojar duplicaba el número de líneas estimado y subestimaba a la mitad
+    la altura real, ver docs/REVISION_limpieza_P1.md)."""
+    alto = bloque[3] - bloque[1]
+    num_lineas = bloque[4].strip("\n").count("\n") + 1
+    if alto <= 0 or num_lineas <= 0:
+        return None
+    return alto / num_lineas
+
+
+def _separador_entre_bloques(actual: tuple, siguiente: tuple, mismo_flujo_columna: bool) -> str:
+    """PyMuPDF no siempre agrupa un párrafo entero en un solo `block` — en
+    varios PDFs del corpus real (docs/01 §1, "el punto más frágil del
+    extractor") devuelve un bloque por línea visual, o corta un párrafo justo
+    en el salto de columna de un layout a 2 columnas. Unir *siempre* con
+    `\\n\\n` en esos puntos insertaba saltos de párrafo falsos en medio de
+    una oración -- a veces en medio de una palabra en CJK, sin espacio que
+    la protegiera (visto en el corpus real: F1-AIINDEX-014, "标" | "志着"
+    partido al final de una línea; "预" | "训练" partido en un salto de
+    columna. Ver docs/REVISION_limpieza_P1.md).
+
+    Regla dura, antes que cualquier heurística geométrica: si el bloque
+    actual NO termina en puntuación de cierre de oración, nunca puede ser un
+    salto de párrafo real -- se une como continuación (con un espacio), sea
+    salto de línea normal o de columna. Partir ahí violaría el requisito de
+    completitud lingüística (§3.3) río abajo en el chunker. Solo cuando el
+    bloque SÍ termina en una oración completa se decide, por el hueco
+    vertical relativo a la altura de línea, si es un párrafo nuevo o solo la
+    siguiente oración del mismo párrafo -- y esa comparación de hueco no es
+    válida entre columnas distintas."""
+    if not _RE_PUNTUACION_FINAL.search(actual[4].strip()):
+        return _separador_de_continuacion(actual[4].strip(), siguiente[4].strip())
+    if not mismo_flujo_columna:
+        return "\n\n"
+    hueco = siguiente[1] - actual[3]
+    alto_linea = _altura_linea_bloque(actual) or _altura_linea_bloque(siguiente)
+    if not alto_linea or hueco > alto_linea * _UMBRAL_HUECO_PARRAFO:
+        return "\n\n"
+    return _separador_de_continuacion(actual[4].strip(), siguiente[4].strip())
+
+
+def _texto_bloque_una_linea(bloque: tuple) -> str:
+    """Aplana las líneas internas de un bloque multi-línea a un solo
+    renglón, decidiendo el espacio entre cada par con el mismo criterio de
+    frontera que `_separador_de_continuacion` (evita tanto el espacio
+    espurio dentro de una palabra CJK como pegar dos palabras latinas)."""
+    lineas = [linea for linea in bloque[4].strip().split("\n") if linea]
+    if not lineas:
+        return ""
+    resultado = lineas[0]
+    for linea in lineas[1:]:
+        resultado += _separador_de_continuacion(resultado, linea) + linea
+    return resultado
 
 
 def _extraer_texto_en_orden(pagina) -> str:
@@ -60,8 +160,15 @@ def _extraer_texto_en_orden(pagina) -> str:
     bloques_texto = [b for b in bloques if b[6] == _TIPO_BLOQUE_TEXTO and b[4].strip()]
     if not bloques_texto:
         return ""
-    ordenados = _ordenar_bloques_por_columna(bloques_texto, pagina.rect.width)
-    return "\n\n".join(b[4].strip() for b in ordenados)
+    ordenados, cortes_columna = _ordenar_bloques_por_columna(bloques_texto, pagina.rect.width)
+
+    partes = [_texto_bloque_una_linea(ordenados[0])]
+    for i in range(len(ordenados) - 1):
+        actual, siguiente = ordenados[i], ordenados[i + 1]
+        separador = _separador_entre_bloques(actual, siguiente, mismo_flujo_columna=i not in cortes_columna)
+        partes.append(separador)
+        partes.append(_texto_bloque_una_linea(siguiente))
+    return "".join(partes)
 
 
 def _calcular_densidad_texto(texto: str, pagina) -> float:

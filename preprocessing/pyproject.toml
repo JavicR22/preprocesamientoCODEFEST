@@ -7,8 +7,17 @@ readme = "README.md"
 dependencies = [
     "pydantic==2.9.2",
     "pyyaml==6.0.2",
-    "typer==0.13.0",
-    "rich==13.9.4",
+    # typer==0.13.0 + click (sin pin, floating) resolvía a un click>=8.2
+    # incompatible con el renderizador de ayuda de rich de esa versión de
+    # typer (Parameter.make_metavar() cambió de firma) -- `--help` tiraba
+    # TypeError en cualquier comando. huggingface-hub (dependencia
+    # transitiva de gliner/transformers) además exige click>=8.4.2, así
+    # que bajar click no era opción: se sube typer/rich/click juntos a
+    # versiones que sí son compatibles entre sí. Pin explícito de click
+    # para que no vuelva a driftear con una instalación futura.
+    "typer==0.27.1",
+    "rich==15.0.0",
+    "click==8.4.2",
     "pandas==2.2.3",
     "openpyxl==3.1.5",
     "pymupdf==1.24.13",

@@ -191,12 +191,14 @@ def construir_grafo(
     punto_control_cada: int = typer.Option(2000, help="Chunks entre cada exportación intermedia de grafo.graphml"),
 ) -> None:
     """Grafo de conocimiento (Sección 7, bonus): NER + extracción de
-    relaciones sobre `chunks_F{n}.jsonl` -> `grafo/grafo.graphml`
-    (docs/07_grafo_conocimiento.md). Requiere el extra `grafo`
-    (`pip install -e .[grafo]`). Sobre el corpus completo esto puede correr
-    muchas horas: guarda puntos de control y es reanudable (§7 del doc) --
-    si se interrumpe, correr el mismo comando de nuevo continúa donde
-    quedó en vez de reprocesar todo."""
+    relaciones sobre chunks_F{n}.jsonl -> grafo/grafo.graphml
+    (docs/07_grafo_conocimiento.md). Requiere el extra "grafo" de
+    pyproject.toml (ver ese archivo, sección optional-dependencies, para
+    el comando de instalación exacto). Sobre el corpus completo esto puede
+    correr muchas horas: guarda puntos de control y es reanudable (ver
+    docs/07_grafo_conocimiento.md sección 9) -- si se interrumpe, correr
+    el mismo comando de nuevo continúa donde quedó en vez de reprocesar
+    todo."""
     cfg = _cargar_config(config)
 
     rutas_chunks = cfg.rutas_chunks
